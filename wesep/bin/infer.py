@@ -36,8 +36,7 @@ def infer(config="confs/conf.yaml", **kwargs):
     accept_cnt = 0
 
     configs = parse_config_or_kwargs(config, **kwargs)
-    sign_save_wav = configs.get(
-        "save_wav", True)  # Control if save the extracted speech as .wav
+    sign_save_wav = str(configs.get("save_wav", True)).strip().lower() == "true"
 
     rank = 0
     set_seed(configs["seed"] + rank)
@@ -63,6 +62,7 @@ def infer(config="confs/conf.yaml", **kwargs):
     model_path = os.path.join(configs["checkpoint"])
     load_pretrained_model(model, model_path)
 
+    os.makedirs(configs["exp_dir"], exist_ok=True)
     logger = get_logger(configs["exp_dir"], "infer.log")
     logger.info("Load checkpoint from {}".format(model_path))
     save_audio_dir = os.path.join(configs["exp_dir"], "audio")

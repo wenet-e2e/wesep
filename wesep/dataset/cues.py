@@ -124,6 +124,8 @@ def build_audio_cue(dataset, cue_name, cue_conf, state, configs):
     else:
         target_sr = None
 
+    audio_conf = configs.get("cue_processing", {}).get("audio", {})
+
     # Attach one cue tensor to every target speaker slot.
     dataset = dataset.apply(
         processor_speaker.sample_speaker_cue,
@@ -134,10 +136,11 @@ def build_audio_cue(dataset, cue_name, cue_conf, state, configs):
         scope=info["scope"],
         required=info["guaranteed"],
         target_sr=target_sr,
+        processing=audio_conf,
+        state=state,
     )
 
     # Training-only enrollment augmentation stays with audio waveform cues.
-    audio_conf = configs.get("cue_processing", {}).get("audio", {})
     if state == "train" and cue_format == ("wav", "waveform"):
         reverb_prob = audio_conf.get("reverb_enroll_prob", 0)
         if reverb_prob > 0:

@@ -1,5 +1,6 @@
 """Textual cue frontend for keyword-conditioned target extraction."""
 
+import torch
 import torch.nn as nn
 
 from wesep.modules.common.deep_update import deep_update
@@ -23,13 +24,28 @@ class DAEKCEFeature(nn.Module):
             ) for _ in range(num_fusions)
         ])
 
-    def compute(self, mix, textual_aux):
+    def compute(self, mix, textual_aux, present=None):
         """Compute one adapted KCE cue [B,D]."""
-        return self.kce(mix, textual_aux.long())
+        # Encode only valid target rows and scatter them back to batch order.
+        if present is None:
+            return self.kce(mix, textual_aux.long())
+        present = present.to(device=mix.device, dtype=torch.bool)
+        if not present.any():
+            return None
+        cue = self.kce(mix[present], textual_aux[present].long())
+        output = cue.new_zeros((mix.shape[0], ) + cue.shape[1:])
+        output[present] = cue
+        return output
 
-    def post(self, mix, cue, stage):
-        """Fuse the cue before the selected separator block."""
-        return self.fusions[stage](mix, cue.unsqueeze(1).unsqueeze(-1))
+    def post(self, mix, cue, stage, present=None):
+        """Fuse zero missing text cues while retaining constant modulation."""
+        if cue is None:
+            cue = mix.new_zeros(mix.shape[0], self.kce.output_dim)
+        elif present is not None:
+            present = present.to(device=cue.device, dtype=torch.bool)
+            cue = cue.masked_fill(~present[:, None], 0)
+        return self.fusions[stage](
+            mix, cue.unsqueeze(1).unsqueeze(-1))
 
 
 class TextualFrontend(nn.Module):

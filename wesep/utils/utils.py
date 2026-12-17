@@ -40,6 +40,7 @@ def get_logger(outdir, fname):
         format="[ %(levelname)s : %(asctime)s ] - %(message)s",
     )
     logger = logging.getLogger("Pyobj, f")
+    logger.setLevel(logging.INFO)
     # Dump log to file
     fh = logging.FileHandler(os.path.join(outdir, fname))
     fh.setFormatter(formatter)

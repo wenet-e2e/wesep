@@ -62,6 +62,8 @@ def sample_speaker_cue(
     scope="speaker",
     required=True,
     target_sr=None,
+    processing=None,
+    state="train",
 ):
     """Attach `audio_spk{i}` waveform or embedding tensors.
 
@@ -71,6 +73,8 @@ def sample_speaker_cue(
         resource_path: JSON mapping lookup keys to cue item lists.
         key_field: `spk_id` or `mix_spk_id`.
         policy_type: `random` or `fixed`.
+        processing: Audio processing config; selection[state].seed fixes sampling.
+        state: Dataset stage (train, val, or test).
         cue_format: (`wav`, `waveform`) or (`npy`, `spk_embedding`).
 
     Returns:
@@ -79,6 +83,10 @@ def sample_speaker_cue(
     if scope != "speaker":
         raise ValueError(
             "speaker audio cue currently supports scope='speaker'")
+
+    processing = processing or {}
+    selection = processing.get("selection", {}).get(state, {})
+    seed = selection.get("seed")
 
     # Select the representation reader and load its index once per worker.
     if cue_format == ("wav", "waveform"):
@@ -129,7 +137,17 @@ def sample_speaker_cue(
                 continue
 
             if policy_type == "random":
-                cue_item = random.choice(items)
+                generator = random
+                if seed is not None:
+                    # Fix each target's choice independently of epoch/workers.
+                    sample_key = sample.get(
+                        f"source_key_{slot}", sample.get("key"))
+                    if sample_key is None:
+                        raise KeyError(
+                            "Seeded enrollment sampling requires a sample key")
+                    generator = random.Random(
+                        f"{seed}:{sample_key}:{sample[slot]}")
+                cue_item = generator.choice(items)
             elif policy_type == "fixed":
                 cue_item = items[0]
             else:

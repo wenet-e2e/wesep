@@ -24,10 +24,10 @@ class EmptyTextWindowError(ValueError):
 def _select_word_indices(item, sample, spk_slot, processing, generator):
     """Filter word times against the audio window, then apply word selection."""
     words = item.get("words")
-    if (not isinstance(words, list) or not words
+    if (not isinstance(words, list)
             or any(not isinstance(word, str) or not word.strip()
                    for word in words)):
-        raise ValueError("Textual cues require a non-empty list of words")
+        raise ValueError("Textual cues require a list of non-empty word strings")
     indices = list(range(len(words)))
     times = item.get("word_times")
     if times is not None:
@@ -58,8 +58,9 @@ def _select_word_indices(item, sample, spk_slot, processing, generator):
             if keep:
                 indices.append(index)
     if not indices:
-        raise EmptyTextWindowError(
-            "No labeled words inside the current audio window")
+        reason = ("Cue record contains no labeled words" if not words else
+                  "No labeled words inside the current audio window")
+        raise EmptyTextWindowError(reason)
 
     selection = processing["selection"]
     mode = selection.get("type")
@@ -170,8 +171,9 @@ def sample_textual_cue(data,
             except EmptyTextWindowError as error:
                 # Timed silence windows have no usable text cue for this target.
                 if processing.get("skip_empty", False):
-                    logging.warning("Skipping mix %s: no timed words for %s",
-                                    sample.get("key"), slot)
+                    logging.warning(
+                        "Skipping mix %s: no timed words for %s (%s): %s",
+                        sample.get("key"), slot, key, error)
                     skip_sample = True
                     break
                 logging.warning("Failed to read textual cue %s: %s", key,

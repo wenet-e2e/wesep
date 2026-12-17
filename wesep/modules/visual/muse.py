@@ -370,8 +370,15 @@ class MuseVisualFeature(nn.Module):
             )
             self.fallback_reported = True
 
-    def compute(self, video, mix=None):
+    def compute(self, video, mix=None, present=None):
         """Return MuSE features ``[B,D,T_v]`` from the configured input."""
+        # Encode only the target rows carrying a visual cue.
+        if present is not None:
+            present = present.to(device=video.device, dtype=torch.bool)
+            if not present.any():
+                return None
+            batch_size = video.shape[0]
+            video = video[present]
         if self.input_type == "raw_video":
             with torch.set_grad_enabled(not self.freeze_frontend):
                 feat = compute_muse_frontend(video, self.roi,
@@ -386,10 +393,22 @@ class MuseVisualFeature(nn.Module):
         feat = self.adapter(feat)
         if self.upsample_to_audio and mix is not None:
             feat = F.interpolate(feat, size=mix.shape[-1], mode="linear")
+        if present is not None:
+            full = feat.new_zeros((batch_size, ) + feat.shape[1:])
+            full[present] = feat
+            feat = full
         return feat
 
-    def post(self, mix_repr, feat_repr, stage):
-        """Inject the visual representation before one separator block."""
+    def post(self, mix_repr, feat_repr, stage, present=None):
+        """Fuse zero missing visual cues while retaining projection and bias."""
+        if feat_repr is None:
+            feat_repr = mix_repr.new_zeros(
+                mix_repr.shape[0], 1, self.adapter.output_dim,
+                mix_repr.shape[-1])
+        elif present is not None:
+            present = present.to(device=feat_repr.device, dtype=torch.bool)
+            feat_repr = feat_repr.masked_fill(
+                ~present[:, None, None, None], 0)
         return self.fusion_layers[stage](mix_repr, feat_repr)
 
     def train(self, mode=True):

@@ -27,10 +27,7 @@ class TSE_BSRNN_TEXTUAL(nn.Module):
             "reference_channel": 0,
         }
         separator_config.update(config.get("separator", {}))
-        if separator_config["channels"] != 1:
-            raise ValueError(
-                "TSE_BSRNN_TEXTUAL currently supports mono mixtures")
-        separator_config["spec_dim"] = 2
+        separator_config["spec_dim"] = 2 * separator_config["channels"]
         self.sep_model = BSRNN(**separator_config)
 
         textual_config = {
@@ -52,24 +49,26 @@ class TSE_BSRNN_TEXTUAL(nn.Module):
                                           defer_pretrained=defer_pretrained)
 
     def forward(self, batch):
-        """Use `wav_mix` [B,1,T] and `textual_aux` [B,L] phoneme IDs."""
+        """Use `wav_mix` [B,C,T] and `textual_aux` [B,L] phoneme IDs."""
         mix = batch["wav_mix"]
         textual_aux = batch["textual_aux"]
-        if mix.ndim == 2:
+        if mix.ndim == 2 and self.sep_model.channels == 1:
             mix = mix.unsqueeze(1)
-        if mix.ndim != 3 or mix.shape[1] != 1:
+        if mix.ndim != 3 or mix.shape[1] != self.sep_model.channels:
             raise ValueError(
-                f"Expected mono mixture [B,1,T], got {tuple(mix.shape)}")
+                f"Expected [B, {self.sep_model.channels}, T] mixture, got "
+                f"{tuple(mix.shape)}")
 
-        # S1. Convert the mixture into a complex spectrum.
-        mix_spec = self.sep_model.stft(mix)[-1]  # [B, 1, F, T_f]
+        # S1. Convert every microphone signal into a complex spectrum.
+        mix_spec = self.sep_model.stft(mix)[-1]  # [B, C, F, T_f]
         spectral_repr = torch.cat([mix_spec.real, mix_spec.imag],
-                                  dim=1)  # [B, 2, F, T_f]
+                                  dim=1)  # [B, 2*C, F, T_f]
 
         # S2. Split input and reference spectra into frequency bands.
         subband_spec = self.sep_model.band_split(
-            spectral_repr)  # N_b * [B, 2, BW, T_f]
-        reference_spec = mix_spec[:, 0]  # [B, F, T_f]
+            spectral_repr)  # N_b * [B, 2*C, BW, T_f]
+        reference_spec = mix_spec[:, self.sep_model.
+                                  reference_channel]  # [B, F, T_f]
         subband_mix_spec = self.sep_model.band_split(
             reference_spec)  # N_b * [B, BW, T_f]
 
@@ -77,9 +76,10 @@ class TSE_BSRNN_TEXTUAL(nn.Module):
         subband_feature = self.sep_model.subband_norm(
             subband_spec)  # [B, N_b, E, T_f]
 
-        # C_text. Compute one frozen KCE cue and adapt it for TSE training.
+        # C_text. Keep KCE monaural by using the same reference channel as the target.
         textual_cue = self.textual_ft.dae_kce.compute(
-            mix[:, 0], textual_aux)  # [B, D_text]
+            mix[:,
+                self.sep_model.reference_channel], textual_aux)  # [B, D_text]
 
         # S4. Inject the textual cue before every independent BSNet block.
         sep_output = subband_feature

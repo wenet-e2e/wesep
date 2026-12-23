@@ -6,6 +6,7 @@ import multiprocessing as mp
 import os
 import random
 import tarfile
+import tempfile
 
 AUDIO_FORMAT_SETS = {'flac', 'mp3', 'm4a', 'ogg', 'opus', 'wav', 'wma'}
 
@@ -37,6 +38,7 @@ def write_tar_file(samples, tar_path, index=0, total=1):
             wav_info = tarfile.TarInfo(name=f"{key}.{suffix}")
             wav_info.size = len(wav_bytes)
             tar.addfile(wav_info, io.BytesIO(wav_bytes))
+    return tar_path
 
 
 def get_args():
@@ -74,17 +76,21 @@ def main():
 
     os.makedirs(args.shards_dir, exist_ok=True)
 
-    pool = mp.Pool(processes=args.num_threads)
-    shard_paths = []
+    # A failed worker must not truncate a shard referenced by an existing list.
+    with tempfile.TemporaryDirectory(dir=args.shards_dir) as staging:
+        shard_paths = []
+        jobs = []
+        for i, chunk in enumerate(chunks):
+            name = f"{args.prefix}_{i:09d}.tar"
+            shard_paths.append(os.path.join(args.shards_dir, name))
+            temp_path = os.path.join(staging, f"{i}.tar")
+            jobs.append((chunk, temp_path, i, len(chunks)))
 
-    for i, chunk in enumerate(chunks):
-        tar_path = os.path.join(args.shards_dir, f"{args.prefix}_{i:09d}.tar")
-        shard_paths.append(tar_path)
-        pool.apply_async(write_tar_file,
-                         args=(chunk, tar_path, i, len(chunks)))
+        with mp.Pool(processes=args.num_threads) as pool:
+            staged = pool.starmap(write_tar_file, jobs, chunksize=1)
 
-    pool.close()
-    pool.join()
+        for temp_path, path in zip(staged, shard_paths):
+            os.replace(temp_path, path)
 
     with open(args.shards_list, "w", encoding="utf8") as f:
         for p in shard_paths:

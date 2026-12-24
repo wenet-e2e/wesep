@@ -230,12 +230,16 @@ def soundfile_read(
                     f"{prev_wav} and {wav} have mismatched sampling rate: "
                     f"{prev_rate} != {rate}")
 
-            dim1 = arrays[0].shape[1 - concat_axis]
-            dim2 = array.shape[1 - concat_axis]
-            if dim1 != dim2:
-                raise RuntimeError(
-                    "Shapes must match with "
-                    f"{1 - concat_axis} axis, but gut {dim1} and {dim2}")
+            if arrays[0].ndim != array.ndim:
+                raise RuntimeError("Shapes must match in rank")
+            if array.ndim == 2:
+                other_axis = 1 - (concat_axis % 2)
+                dim1 = arrays[0].shape[other_axis]
+                dim2 = array.shape[other_axis]
+                if dim1 != dim2:
+                    raise RuntimeError(
+                        f"Shapes must match on axis {other_axis}, "
+                        f"but got {dim1} and {dim2}")
 
         prev_rate = rate
         prev_wav = wav

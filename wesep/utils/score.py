@@ -109,11 +109,26 @@ def batch_evaluation(metric, est, ref, lengths=None, parallel=False, n_jobs=8):
         scores (np.ndarray): batched metrics, [B]
     """
     assert callable(metric)
+    if len(est) != len(ref):
+        raise ValueError("Expected one reference per estimate")
     if lengths is not None:
+        if len(lengths) != len(est):
+            raise ValueError("Expected one length per estimate")
         assert ((0 < lengths) & (lengths <= 1)).all()
-        lengths = (lengths * est.size(1)).round().int().cpu()
-        est = [p[:length].cpu() for p, length in zip(est, lengths)]
-        ref = [t[:length].cpu() for t, length in zip(ref, lengths)]
+        samples = (lengths * est.shape[1]).round()
+        if isinstance(samples, np.ndarray):
+            samples = samples.astype(np.intp)
+        else:
+            samples = samples.int().cpu()
+
+        def trim(row, length):
+            segment = row[:length]
+            if isinstance(segment, np.ndarray):
+                return segment
+            return segment.cpu()
+
+        est = [trim(p, length) for p, length in zip(est, samples)]
+        ref = [trim(t, length) for t, length in zip(ref, samples)]
 
     if parallel:
         while True:

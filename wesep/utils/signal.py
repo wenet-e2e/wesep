@@ -124,7 +124,8 @@ class ConviSTFT(nn.Module):
         coff = F.conv_transpose1d(t, self.enframe, stride=self.stride)
         outputs = outputs / (coff + 1e-8)
         # outputs = torch.where(coff == 0, outputs, outputs/coff)
-        outputs = outputs[..., self.win_len -
-                          self.stride:-(self.win_len - self.stride)]
+        padding = self.win_len - self.stride
+        if padding:
+            outputs = outputs[..., padding:-padding]
 
         return outputs

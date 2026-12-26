@@ -22,16 +22,18 @@ def cal_SISNR(est, ref, eps=1e-8):
 
 
 def cal_SISNRi(est, ref, mix, eps=1e-8):
-    """Calcuate Scale-Invariant Source-to-Noise Ratio (SI-SNR)
+    """Calculate SI-SNR and its improvement over the input mixture.
     Args:
         est: separated signal, numpy.ndarray, [T]
         ref: reference signal, numpy.ndarray, [T]
+        mix: input mixture, numpy.ndarray, [T]
+        eps: numerical stability constant used for both scores
     Returns:
-        SISNR
+        SI-SNR of the estimate and improvement over the mixture, in dB
     """
     assert len(est) == len(ref) == len(mix)
-    sisnr1 = cal_SISNR(est, ref)
-    sisnr2 = cal_SISNR(mix, ref)
+    sisnr1 = cal_SISNR(est, ref, eps=eps)
+    sisnr2 = cal_SISNR(mix, ref, eps=eps)
 
     return sisnr1, sisnr1 - sisnr2
 

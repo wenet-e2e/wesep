@@ -12,20 +12,16 @@ class VoiceActivityDetection:
         signal = self.wave
         self.seg_len = len(signal) / frequency
         self.slice_len = slice_len
-        overlap = 2
+        window = round(slice_len * frequency)
+        shared = round(overlap * frequency)
+        if not 0 <= shared < window:
+            raise ValueError("overlap must be non-negative and shorter than slice_len")
 
-        slices = np.arange(0, self.seg_len, slice_len - overlap, dtype=np.intc)
-        # print(slices)
         audio_slices = []
-        for start, end in zip(slices[:-1], slices[1:]):
-            start_audio = start * frequency
-            end_audio = (end + overlap) * frequency
-            audio_slice = signal[int(start_audio):int(end_audio)]
-            # print(len(audio_slice))
-            audio_slices.append(audio_slice)
-
-            # wavfile.write('slices{}.wav'.format(start), 16000, audio_slice)
-        # print(len(audio_slices))
+        for start in range(0, len(signal), window - shared):
+            audio_slices.append(signal[start:start + window])
+            if start + window >= len(signal):
+                break
         return audio_slices
 
     def calc_energy(self, audio):
@@ -41,6 +37,9 @@ class VoiceActivityDetection:
 
     def select(self):
         audio_slices = self.segmentation(overlap=1, slice_len=4)
+        if not audio_slices:
+            return [np.zeros(self.slice_len * 16000)]
+
         energies = []
         for audio in audio_slices:
             chunk_len = len(audio) / 10

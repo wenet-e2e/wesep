@@ -15,9 +15,9 @@
 # limitations under the License.
 
 import argparse
-import glob
 import os.path
 import re
+from pathlib import Path
 
 import torch
 
@@ -64,12 +64,16 @@ def get_args():
 def main():
     args = get_args()
     if args.mode == "final":
-        path_list = glob.glob(os.path.join(args.src_path, "checkpoint_*.pt"))
-        path_list = sorted(
-            path_list,
-            key=lambda p: int(re.findall(r"(?<=checkpoint_)\d*(?=.pt)", p)[0]),
-        )
-        path_list = path_list[-args.num:]
+        if args.num <= 0:
+            raise ValueError("--num must be positive")
+        checkpoints = []
+        for path in Path(args.src_path).iterdir():
+            match = re.fullmatch(r"checkpoint_(\d+)\.pt", path.name)
+            if match and path.is_file():
+                epoch = int(match.group(1))
+                if args.min_epoch <= epoch <= args.max_epoch:
+                    checkpoints.append((epoch, path))
+        path_list = [path for _, path in sorted(checkpoints)[-args.num:]]
     else:
         epoch_indexes = [
             x.strip() for x in args.epochs.split(",") if x.strip()

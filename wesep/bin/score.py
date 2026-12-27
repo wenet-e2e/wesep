@@ -5,6 +5,7 @@ import logging
 import math
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Dict, Union
 
 import soundfile
@@ -190,6 +191,20 @@ def merge_scores(inputs, output_dir):
     scores_path = output / "scores.jsonl"
     if any(Path(path).resolve() == scores_path.resolve() for path in inputs):
         raise ValueError("Merge inputs must differ from the merged scores.jsonl")
+    # A missing or malformed worker must not replace a previous run with a prefix.
+    with TemporaryDirectory(dir=output) as directory:
+        staged = Path(directory)
+        _write_merged_scores(inputs, staged)
+        files = {path.name: path for path in staged.iterdir()}
+        for name, path in files.items():
+            path.replace(output / name)
+        for stale in output.glob("result_*.txt"):
+            if stale.name not in files:
+                stale.unlink()
+
+
+def _write_merged_scores(inputs, output):
+    scores_path = output / "scores.jsonl"
     totals, counts = {}, {}
     pair_count = 0
     with scores_path.open("w", encoding="utf-8") as writer:
@@ -214,8 +229,6 @@ def merge_scores(inputs, output_dir):
                   allow_nan=False)
         stream.write("\n")
     # Keep mean files available to the existing experiment-results viewer.
-    for stale in output.glob("result_*.txt"):
-        stale.unlink()
     with (output / "RESULTS.md").open("w", encoding="utf-8") as stream:
         stream.write(f"# Scoring results\n\nAudio pairs: {pair_count}\n\n")
         stream.write("| Metric | Mean | Valid pairs |\n| --- | --- | --- |\n")
